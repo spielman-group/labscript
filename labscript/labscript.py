@@ -763,7 +763,9 @@ def start():
     Returns
     -------
     float
-        Time required for all pseudoclocks to start execution.
+        Zero for a single master without a wait monitor. Otherwise, the
+        delay before commands can follow the initial trigger pulses. An
+        output's initial state can be set at its own ``t0``.
 
     Raises
     ------
@@ -847,6 +849,9 @@ def start():
 
         # Have the master clock trigger pseudoclocks at t = 0:
         max_delay = trigger_all_pseudoclocks()
+        # With no outgoing trigger pulse, the first tick is available at zero.
+        if len(pseudoclocks) == 1 and compiler.wait_monitor is None:
+            max_delay = 0.0
     else:
         # No pseudoclocks, only other toplevel devices:
         compiler.master_pseudoclock = None

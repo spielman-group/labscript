@@ -1801,9 +1801,8 @@ class Shutter(DigitalOut):
     via a calibration.
 
     .. Warning::
-        If the shutter is asked to do something at `t=0`, it cannot start
-        moving earlier than that. This means the initial shutter states
-        will have imprecise timing.
+        Allow the full travel time after the first legal output time.
+        A command that would have to begin earlier raises `LabscriptError`.
     """
 
     description = "shutter"
@@ -1853,24 +1852,29 @@ class Shutter(DigitalOut):
             )
         self.actual_times = {}
 
+    def _command_time(self, t, delay, action):
+        earliest = self.t0 + delay
+        if t < earliest:
+            raise LabscriptError(
+                f"Shutter {self.name} cannot {action} at t={t}s. With a delay of "
+                f"{delay}s, the earliest it can {action} is t={earliest}s."
+            )
+        # Subtraction at the exact boundary can round below the first tick.
+        return max(self.t0, t - delay)
+
     def open(self, t):
         """Command the shutter to open at time `t`.
 
         Takes the open delay time into account.
 
-        A command within the open delay of the start of the shot is made at the
-        start, without its full delay. No warning is given for this loss of
-        precision.
+        The command must allow the full open delay from ``self.t0``.
 
         Parameters
         ----------
         t : float
             Time, in seconds, when shutter should be open.
         """
-        # A shutter asked to do something at t=0 cannot start moving earlier, so
-        # initial shutter states have imprecise timing. This does not warn, as every
-        # run would warn for every shutter; the documentation says so instead.
-        t_calc = max(t - self.open_delay, self.t0)
+        t_calc = self._command_time(t, self.open_delay, "open")
         self.actual_times[t] = {"time": t_calc, "instruction": 1}
         self.enable(t_calc)
 
@@ -1879,16 +1883,14 @@ class Shutter(DigitalOut):
 
         Takes the close delay time into account.
 
-        A command within the close delay of the start of the shot is made at the
-        start, without its full delay. No warning is given for this loss of
-        precision.
+        The command must allow the full close delay from ``self.t0``.
 
         Parameters
         ----------
         t : float
             Time, in seconds, when shutter should be closed.
         """
-        t_calc = max(t - self.close_delay, self.t0)
+        t_calc = self._command_time(t, self.close_delay, "close")
         self.actual_times[t] = {"time": t_calc, "instruction": 0}
         self.disable(t_calc)
 
