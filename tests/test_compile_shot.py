@@ -185,7 +185,56 @@ class CompileTests(unittest.TestCase):
             '''
         )
         with open(self.script, 'w') as f:
-            f.write(SHOT.replace("DummyPseudoclock(name='pseudoclock')\n", own_waits))
+            shot = SHOT.replace("DummyPseudoclock(name='pseudoclock')\n", own_waits)
+            f.write(shot.replace('start()\n', 't = start()\nadd_time_marker(t, "Ready")\n'))
+        self.compile_the_shot()
+        with h5py.File(self.run_file, 'r') as f:
+            markers = f['time_markers'][:]
+            self.assertGreater(dict(zip(markers['label'], markers['time']))[b'Ready'], 0)
+
+    def test_start_sets_the_first_novatech_sample_on_a_single_master(self):
+        script = textwrap.dedent(
+            '''
+            from labscript import DDS, start, stop
+            from labscript_devices.DummyPseudoclock.labscript_devices import DummyPseudoclock
+            from labscript_devices.NovaTechDDS9M.labscript_devices import NovaTechDDS9M
+
+            DummyPseudoclock(name='master')
+            NovaTechDDS9M(
+                name='nova', parent_device=master.clockline, com_port='C',
+                update_mode='asynchronous',
+            )
+            DDS(name='dds', parent_device=nova, connection='dds 0')
+            t = start()
+            assert t == 0
+            dds.setfreq(t, 87e6)
+            dds.setamp(t, 1)
+            dds.setfreq(t + 0.001, 83e6)
+            stop(0.002)
+            '''
+        )
+        with open(self.script, 'w') as f:
+            f.write(script)
+        self.compile_the_shot()
+        with h5py.File(self.run_file, 'r') as f:
+            table = f['devices/nova/TABLE_DATA'][:]
+        self.assertEqual(list(table['freq0'][:3]), [870000000, 870000000, 830000000])
+        self.assertEqual(list(table['amp0'][:2]), [1023, 1023])
+
+    def test_shutter_must_have_time_to_move(self):
+        shot = SHOT.replace('delay=(0.0, 0.0)', 'delay=(1e-6, 2e-6)')
+        for command in ('open(0)', 'close(1e-6)', 'open(0.9999e-6)'):
+            with self.subTest(command=command):
+                with h5py.File(self.run_file, 'w') as f:
+                    f.create_group('globals')
+                with open(self.script, 'w') as f:
+                    f.write(shot.replace('start()\n', f'start()\nshutter.{command}\n'))
+                with self.assertRaisesRegex(labscript.LabscriptError, 'shutter'):
+                    self.compile_the_shot()
+        with h5py.File(self.run_file, 'w') as f:
+            f.create_group('globals')
+        with open(self.script, 'w') as f:
+            f.write(shot.replace('shutter.open(t)', 'shutter.open(1e-6)'))
         self.compile_the_shot()
 
     def test_a_slow_device_on_a_secondary_takes_commands_after_start_and_wait(self):
@@ -193,7 +242,7 @@ class CompileTests(unittest.TestCase):
         # command any device, including one on a secondary's slow clock line.
         script = textwrap.dedent(
             '''
-            from labscript import start, stop, wait, DigitalOut, DDS
+            from labscript import start, stop, wait, DigitalOut, DDS, Shutter
             from labscript_devices.DummyPseudoclock.labscript_devices import (
                 DummyPseudoclock,
             )
@@ -215,7 +264,12 @@ class CompileTests(unittest.TestCase):
             NovaTechDDS9M(name='novatech', parent_device=pine.clockline, com_port='C')
             DDS(name='dds', parent_device=novatech, connection='dds 0')
 
+            DummyIntermediateDevice(name='secondary_device', parent_device=pine.clockline)
+            Shutter('blade', secondary_device, 'port0/line1', delay=(0.005, 0.004))
+
             t = start()
+            # Subtracting the delay here rounds just below the first legal tick.
+            blade.open(blade.t0 + blade.open_delay)
             dds.setfreq(t, 10)
             delay = wait('a wait', 1)
             wait('b wait', 2)
