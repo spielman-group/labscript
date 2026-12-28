@@ -638,7 +638,8 @@ def trigger_all_pseudoclocks(t='initial'):
     # Must wait this long before providing a trigger, in case child clocks aren't
     # ready yet, but not at the start of the experiment.
     wait_delay = compiler.wait_delay
-    if type(t) in [str, bytes] and t == 'initial':
+    if isinstance(t, (str, bytes)) and t in ('initial', b'initial'):
+        t = 'initial'
         wait_delay = 0
     for pseudoclock in compiler.all_pseudoclocks:
         pseudoclock.trigger(t, compiler.trigger_duration)
@@ -691,7 +692,7 @@ def wait(label, t, timeout=5):
     Parameters
     ----------
     label : str
-        Unique name for wait, at most 256 bytes in UTF-8.
+        Unique name for wait, at most 256 bytes in UTF-8, with no NUL characters.
     t : float
         Time, in seconds, at which experiment should begin the wait.
     timeout : float, optional
@@ -735,7 +736,7 @@ def add_time_marker(t, label, color=None, verbose=False):
     t : float
         Time of the marker, in seconds.
     label : str
-        Label for the marker, at most 256 bytes in UTF-8.
+        Label for the marker, at most 256 bytes in UTF-8, with no NUL characters.
     color : tuple of int or str, optional
         The color may be specified as an RGB tuple, or a string of the color name
         such as 'red', or a string of its hex value such as '#ff8800'.

@@ -6,6 +6,7 @@ import tempfile
 import textwrap
 import unittest
 from types import ModuleType
+from unittest.mock import patch
 
 import labscript_utils.h5_lock  # must precede h5py, as labscript itself does
 import h5py
@@ -168,10 +169,15 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(board.BLACS_connection, 'COM5')
 
     def test_a_wait_name_cannot_be_silently_truncated(self):
-        with open(self.script, 'w', encoding='utf-8') as f:
-            f.write(SHOT.replace('a wait', '\u03bc' * 128 + 'x'))
-        with self.assertRaisesRegex(labscript.LabscriptError, '256-byte'):
-            self.compile_the_shot()
+        for label, error in [('\u03bc' * 128 + 'x', '256-byte'), ('a wait\x00', 'NUL')]:
+            with h5py.File(self.run_file, 'w') as f:
+                f.create_group('globals')
+            with open(self.script, 'w', encoding='utf-8') as f:
+                f.write(SHOT.replace("'a wait'", repr(label)))
+            with self.subTest(label=label), self.assertRaisesRegex(
+                labscript.LabscriptError, error
+            ):
+                self.compile_the_shot()
 
     def test_the_shot_knows_how_long_it_runs(self):
         # BLACS asks the master pseudoclock's stop_time how long to wait, so a
@@ -220,6 +226,8 @@ class CompileTests(unittest.TestCase):
             self.compile_the_shot()
 
     def test_a_pseudoclock_device_can_time_its_own_waits(self):
+        from labscript.labscript import trigger_all_pseudoclocks
+
         own_waits = textwrap.dedent(
             '''
             from labscript import Pseudoclock, WaitMonitor, internal_wait_monitor_outputs
@@ -239,7 +247,11 @@ class CompileTests(unittest.TestCase):
         with open(self.script, 'w') as f:
             shot = SHOT.replace("DummyPseudoclock(name='pseudoclock')\n", own_waits)
             f.write(shot.replace('start()\n', 't = start()\nadd_time_marker(t, "Ready")\n'))
-        self.compile_the_shot()
+        with patch(
+            'labscript.labscript.trigger_all_pseudoclocks',
+            lambda t=b'initial': trigger_all_pseudoclocks(t),
+        ):
+            self.compile_the_shot()
         with h5py.File(self.run_file, 'r') as f:
             markers = f['time_markers'][:]
             self.assertGreater(dict(zip(markers['label'], markers['time']))[b'Ready'], 0)

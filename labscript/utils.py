@@ -26,8 +26,10 @@ from .compiler import compiler
 
 
 def _encode_s256(value):
-    """Encode a name or label without letting NumPy silently truncate it."""
+    """Encode a name or label without losing text in a fixed-width field."""
     encoded = labscript_utils.ensure_str(value).encode('utf-8')
+    if b'\x00' in encoded:
+        raise LabscriptError(f'{value!r} contains a NUL character')
     if len(encoded) > 256:
         raise LabscriptError(f'{value!r} exceeds the 256-byte UTF-8 limit')
     return encoded
