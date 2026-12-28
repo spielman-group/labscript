@@ -97,6 +97,8 @@ class CompileTests(unittest.TestCase):
             labscript.labscript_cleanup()
 
     def test_a_compiled_shot_file_holds_its_markers_and_waits(self):
+        with open(self.script, 'w') as f:
+            f.write(SHOT.replace("'Start'", "b'Start', color=b'red'"))
         self.compile_the_shot()
 
         with h5py.File(self.run_file, 'r') as f:
@@ -114,6 +116,7 @@ class CompileTests(unittest.TestCase):
                 [row['label'].decode() for row in f['time_markers'][:]],
                 ['Start', 'Stop'],
             )
+            self.assertEqual(f['time_markers'][0]['color'][0].tolist(), [255, 0, 0])
             self.assertEqual(
                 [row['label'].decode() for row in f['waits'][:]], ['a wait']
             )
@@ -148,6 +151,21 @@ class CompileTests(unittest.TestCase):
             self.assertEqual(f['calibrations/Shutter'][0]['name'].decode(), name)
             for table in ('time_markers', 'waits'):
                 self.assertEqual(f[table][0]['label'].decode(), label)
+
+    def test_byte_connections_are_found_by_their_names(self):
+        from labscript_utils.connections import ConnectionTable
+
+        shot = SHOT.replace(
+            'pseudoclock.clockline', "pseudoclock.clockline, BLACS_connection=b'COM5'"
+        )
+        with open(self.script, 'w') as f:
+            f.write(shot.replace("'port0/line0'", "b'port0/line0'"))
+        self.compile_the_shot()
+        table = ConnectionTable(self.run_file)
+        board = table.find_by_name('intermediate_device')
+        channel = table.find_child(board.name, 'port0/line0')
+        self.assertEqual(channel.name, 'digital_out')
+        self.assertEqual(board.BLACS_connection, 'COM5')
 
     def test_a_wait_name_cannot_be_silently_truncated(self):
         with open(self.script, 'w', encoding='utf-8') as f:

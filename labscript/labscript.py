@@ -283,8 +283,7 @@ def generate_connection_table(hdf5_file):
         serialised_properties = labscript_utils.properties.serialise(properties)
 
         if hasattr(device, "BLACS_connection"):
-            # Make sure it is a string!
-            BLACS_connection = str(device.BLACS_connection)
+            BLACS_connection = labscript_utils.ensure_str(device.BLACS_connection)
         else:
             BLACS_connection = ""
 
@@ -306,7 +305,9 @@ def generate_connection_table(hdf5_file):
                 _encode_s256(device.name),
                 device.__class__.__name__,
                 device.parent_device.name if device.parent_device else str(None),
-                str(device.connection if device.parent_device else str(None)),
+                labscript_utils.ensure_str(
+                    device.connection if device.parent_device else None
+                ),
                 unit_conversion_class_repr,
                 serialised_unit_conversion_parameters,
                 BLACS_connection,
@@ -748,9 +749,10 @@ def add_time_marker(t, label, color=None, verbose=False):
         If `color` is a string PIL cannot parse, or an RGB tuple with a value
         outside 0 to 255.
     """
+    label = labscript_utils.ensure_str(label)
     if isinstance(color, (str, bytes)):
         import PIL.ImageColor
-        color = PIL.ImageColor.getrgb(color)
+        color = PIL.ImageColor.getrgb(labscript_utils.ensure_str(color))
     if color is None:
         color = (-1, -1, -1)
     elif not all(0 <= n <= 255 for n in color):
