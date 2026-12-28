@@ -21,6 +21,7 @@ import subprocess
 import keyword
 import threading
 from functools import lru_cache
+from tokenize import open as _open_source
 import numpy as np
 
 import labscript_utils.h5_lock, h5py
@@ -63,6 +64,7 @@ from .outputs import (
 )
 from .utils import (
     LabscriptError,
+    _encode_s256,
     bitfield,
     config,
     fastflatten,
@@ -256,7 +258,8 @@ def save_time_markers(hdf5_file):
     dtypes = [('label', 'S256'), ('time', float), ('color', '(1,3)int')]
     data_array = np.zeros(len(time_markers), dtype=dtypes)
     for i, t in enumerate(time_markers):
-        data_array[i] = time_markers[t]["label"], t, time_markers[t]["color"]
+        marker = time_markers[t]
+        data_array[i] = _encode_s256(marker["label"]), t, marker["color"]
     hdf5_file.create_dataset('time_markers', data=data_array)
 
 
@@ -300,7 +303,7 @@ def generate_connection_table(hdf5_file):
 
         connection_table.append(
             (
-                device.name,
+                _encode_s256(device.name),
                 device.__class__.__name__,
                 device.parent_device.name if device.parent_device else str(None),
                 str(device.connection if device.parent_device else str(None)),
@@ -456,7 +459,7 @@ def save_labscripts(hdf5_file):
         Handle to file to save to.
     """
     if compiler.labscript_file is not None:
-        with open(compiler.labscript_file) as f:
+        with _open_source(compiler.labscript_file) as f:
             script_text = f.read()
     else:
         script_text = ''
@@ -496,7 +499,7 @@ def save_labscripts(hdf5_file):
                     # A module can appear twice, e.g. __init__.py when a whole
                     # package is imported with `from labscriptlib.stages import *`.
                     continue
-                with open(path) as f:
+                with _open_source(path) as f:
                     hdf5_file.create_dataset(save_path, data=f.read())
                 with _vcs_cache_rlock:
                     if path not in _vcs_cache:
@@ -560,7 +563,7 @@ def generate_wait_table(hdf5_file):
     data_array = np.zeros(len(compiler.wait_table), dtype=dtypes)
     for i, t in enumerate(sorted(compiler.wait_table)):
         label, timeout = compiler.wait_table[t]
-        data_array[i] = label, t, timeout
+        data_array[i] = _encode_s256(label), t, timeout
     dataset = hdf5_file.create_dataset('waits', data=data_array)
     if compiler.wait_monitor is not None:
         acquisition_device = compiler.wait_monitor.acquisition_device.name
@@ -687,7 +690,7 @@ def wait(label, t, timeout=5):
     Parameters
     ----------
     label : str
-        Unique name for wait.
+        Unique name for wait, at most 256 bytes in UTF-8.
     t : float
         Time, in seconds, at which experiment should begin the wait.
     timeout : float, optional
@@ -705,14 +708,15 @@ def wait(label, t, timeout=5):
     LabscriptError
         If `label` is empty, or a wait already exists at `t` or with this `label`.
     """
-    if not str(label):
+    label = labscript_utils.ensure_str(label)
+    if not label:
         raise LabscriptError('Wait must have a name')
-    max_delay = trigger_all_pseudoclocks(t)
     if t in compiler.wait_table:
         raise LabscriptError(f'There is already a wait at t={t}')
     if any(label == existing for existing, _ in compiler.wait_table.values()):
         raise LabscriptError(f'There is already a wait named {label}')
-    compiler.wait_table[t] = str(label), float(timeout)
+    max_delay = trigger_all_pseudoclocks(t)
+    compiler.wait_table[t] = label, float(timeout)
     return max_delay
 
 
@@ -730,7 +734,7 @@ def add_time_marker(t, label, color=None, verbose=False):
     t : float
         Time of the marker, in seconds.
     label : str
-        Label for the marker.
+        Label for the marker, at most 256 bytes in UTF-8.
     color : tuple of int or str, optional
         The color may be specified as an RGB tuple, or a string of the color name
         such as 'red', or a string of its hex value such as '#ff8800'.

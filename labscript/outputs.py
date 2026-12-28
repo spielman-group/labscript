@@ -25,7 +25,7 @@ from .base import Device
 from .compiler import compiler
 from .constants import *
 from .core import TriggerableDevice
-from .utils import LabscriptError, renamed_keyword, set_passed_properties
+from .utils import LabscriptError, _encode_s256, renamed_keyword, set_passed_properties
 
 
 class Output(Device):
@@ -1903,7 +1903,7 @@ class Shutter(DigitalOut):
             hdf5_file["calibrations"].create_dataset(
                 classname, (0,), dtype=calibration_table_dtypes, maxshape=(None,)
             )
-        metadata = (self.name, self.open_delay, self.close_delay)
+        metadata = (_encode_s256(self.name), self.open_delay, self.close_delay)
         dataset = hdf5_file["calibrations"][classname]
         dataset.resize((len(dataset) + 1,))
         dataset[len(dataset) - 1] = metadata

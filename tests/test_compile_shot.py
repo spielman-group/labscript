@@ -90,7 +90,7 @@ class CompileTests(unittest.TestCase):
         os.chdir(self.directory)
         try:
             labscript.labscript_init(self.run_file, labscript_file=self.script)
-            with open(self.script) as f:
+            with open(self.script, 'rb') as f:
                 code = compile(f.read(), self.script, 'exec', dont_inherit=True)
             exec(code, module.__dict__)
         finally:
@@ -120,6 +120,40 @@ class CompileTests(unittest.TestCase):
             self.assertIn(
                 b'pseudoclock', [row['name'] for row in f['connection table'][:]]
             )
+
+    def test_wait_names_are_checked_as_text(self):
+        for label, error in [(b'', 'must have a name'), (b'a wait', 'already a wait')]:
+            with open(self.script, 'w') as f:
+                f.write(SHOT.replace('stop(t)', f'wait({label!r}, 2.5)'))
+            with self.subTest(label=label), self.assertRaisesRegex(
+                labscript.LabscriptError, error
+            ):
+                self.compile_the_shot()
+
+    def test_utf8_names_survive_a_shot(self):
+        from labscript_utils.connections import ConnectionTable
+
+        name = 'shutter_\u03b4'
+        label = '\u03bc' * 128
+        shot = SHOT.replace('shutter', name)
+        shot = shot.replace('Start', label).replace('a wait', label)
+        with open(self.script, 'w', encoding='utf-8-sig') as f:
+            f.write(shot)
+        self.compile_the_shot()
+
+        with h5py.File(self.run_file, 'r') as f:
+            self.assertEqual(f['script'].asstr()[()], shot)
+            shutter = ConnectionTable(f).find_by_name(name)
+            self.assertEqual(shutter.parent_port, 'port0/line1')
+            self.assertEqual(f['calibrations/Shutter'][0]['name'].decode(), name)
+            for table in ('time_markers', 'waits'):
+                self.assertEqual(f[table][0]['label'].decode(), label)
+
+    def test_a_wait_name_cannot_be_silently_truncated(self):
+        with open(self.script, 'w', encoding='utf-8') as f:
+            f.write(SHOT.replace('a wait', '\u03bc' * 128 + 'x'))
+        with self.assertRaisesRegex(labscript.LabscriptError, '256-byte'):
+            self.compile_the_shot()
 
     def test_the_shot_knows_how_long_it_runs(self):
         # BLACS asks the master pseudoclock's stop_time how long to wait, so a

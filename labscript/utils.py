@@ -20,7 +20,17 @@ import warnings
 
 import numpy as np
 
+import labscript_utils
+
 from .compiler import compiler
+
+
+def _encode_s256(value):
+    """Encode a name or label without letting NumPy silently truncate it."""
+    encoded = labscript_utils.ensure_str(value).encode('utf-8')
+    if len(encoded) > 256:
+        raise LabscriptError(f'{value!r} exceeds the 256-byte UTF-8 limit')
+    return encoded
 
 
 def print_time(t, description):
